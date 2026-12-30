@@ -1,0 +1,133 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Perfil e configurações personalizadas da GOLA.IA para cada usuário autenticado.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "UID do usuário autenticado." },
+        "assistantName": { "type": "string", "description": "Nome personalizado da assistente." },
+        "personality": { "type": "string", "description": "Perfil de personalidade configurado." },
+        "tone": { "type": "string", "description": "Tom de voz das respostas." },
+        "detailLevel": { "type": "string", "description": "Nível de detalhamento: objetivo, equilibrado ou aprofundado." },
+        "language": { "type": "string", "description": "Idioma principal das respostas." },
+        "modelId": { "type": "string", "description": "Modelo Gemini ativo no roteador." },
+        "voiceName": { "type": "string", "description": "Nome da voz TTS selecionada no dispositivo." },
+        "memoryEnabled": { "type": "boolean", "description": "Define se a memória persistente está ativa." },
+        "autoSpeak": { "type": "boolean", "description": "Define se as respostas são lidas em voz alta." },
+        "activityLogEnabled": { "type": "boolean", "description": "Define se o histórico de atividades é registrado." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Timestamp do servidor via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Timestamp do servidor via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "assistantName", "personality", "tone", "detailLevel", "language", "modelId", "memoryEnabled", "autoSpeak", "activityLogEnabled", "createdAt", "updatedAt"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "Sessão de conversa persistida entre usuário e GOLA.IA.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "module": { "type": "string", "enum": ["chat", "orquestradora", "pesquisa", "empresarial", "matematica", "programacao", "multimidia", "voz"] },
+        "modelId": { "type": "string" },
+        "lastPreview": { "type": "string" },
+        "messageCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "module", "modelId", "lastPreview", "messageCount", "createdAt", "updatedAt"]
+    },
+    "Message": {
+      "title": "Message",
+      "description": "Mensagem individual dentro de uma conversa.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "role": { "type": "string", "enum": ["user", "assistant"] },
+        "content": { "type": "string" },
+        "modelUsed": { "type": "string" },
+        "confidence": { "type": "string" },
+        "sources": { "type": "array" },
+        "hasAttachment": { "type": "boolean" },
+        "attachmentLabel": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "role", "content", "modelUsed", "hasAttachment", "createdAt"]
+    },
+    "MemoryItem": {
+      "title": "MemoryItem",
+      "description": "Informação persistente autorizada pelo usuário para continuidade inteligente.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "category": { "type": "string", "enum": ["preferencia", "projeto", "meta", "decisao", "aprendizado"] },
+        "title": { "type": "string" },
+        "content": { "type": "string" },
+        "source": { "type": "string" },
+        "enabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "category", "title", "content", "source", "enabled", "createdAt", "updatedAt"]
+    },
+    "OrchestrationTask": {
+      "title": "OrchestrationTask",
+      "description": "Execução completa do modo GOLA Orquestradora com etapas, ferramentas e verificação de qualidade.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "goal": { "type": "string" },
+        "status": { "type": "string", "enum": ["planning", "running", "completed", "error", "cancelled"] },
+        "summary": { "type": "string" },
+        "qualityScore": { "type": "integer" },
+        "confidence": { "type": "string" },
+        "verificationNotes": { "type": "string" },
+        "improvements": { "type": "array" },
+        "steps": { "type": "array" },
+        "modelUsed": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "goal", "status", "summary", "qualityScore", "confidence", "verificationNotes", "improvements", "steps", "modelUsed", "createdAt", "updatedAt"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Registro de atividades e auditoria de privacidade do usuário.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "action": { "type": "string" },
+        "module": { "type": "string" },
+        "detail": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "action", "module", "detail", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Perfil e configurações personalizadas da GOLA.IA do usuário."
+    },
+    "/users/{userId}/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "Conversas do usuário com a GOLA.IA."
+    },
+    "/users/{userId}/conversations/{conversationId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/Message" },
+      "description": "Mensagens pertencentes a uma conversa específica."
+    },
+    "/users/{userId}/memories/{memoryId}": {
+      "schema": { "$ref": "#/entities/MemoryItem" },
+      "description": "Central de memória inteligente persistente."
+    },
+    "/users/{userId}/orchestrations/{taskId}": {
+      "schema": { "$ref": "#/entities/OrchestrationTask" },
+      "description": "Projetos e tarefas multi-etapas da GOLA Orquestradora."
+    },
+    "/users/{userId}/activity/{logId}": {
+      "schema": { "$ref": "#/entities/ActivityLog" },
+      "description": "Histórico de atividades e auditoria de segurança."
+    }
+  }
+}

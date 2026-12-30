@@ -1,0 +1,227 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidPastOrNowTimestamp(value) {
+      return value is timestamp && value <= request.time;
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidUserProfile(data, userId) {
+      return data.userId == userId &&
+        data.assistantName is string && data.assistantName.size() >= 1 && data.assistantName.size() <= 40 &&
+        data.personality is string && data.personality.size() >= 1 && data.personality.size() <= 120 &&
+        data.tone is string && data.tone.size() >= 1 && data.tone.size() <= 80 &&
+        data.detailLevel in ['objetivo', 'equilibrado', 'aprofundado'] &&
+        data.language is string && data.language.size() >= 2 && data.language.size() <= 20 &&
+        data.modelId is string && data.modelId.size() >= 1 && data.modelId.size() <= 80 &&
+        (!('voiceName' in data) || (data.voiceName is string && data.voiceName.size() <= 120)) &&
+        data.memoryEnabled is bool &&
+        data.autoSpeak is bool &&
+        data.activityLogEnabled is bool &&
+        data.createdAt is timestamp &&
+        isValidPastOrNowTimestamp(data.updatedAt);
+    }
+
+    function isValidConversation(data, userId) {
+      return data.userId == userId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+        data.module in ['chat', 'orquestradora', 'pesquisa', 'empresarial', 'matematica', 'programacao', 'multimidia', 'voz'] &&
+        data.modelId is string && data.modelId.size() >= 1 && data.modelId.size() <= 80 &&
+        data.lastPreview is string && data.lastPreview.size() <= 300 &&
+        data.messageCount is int && data.messageCount >= 0 && data.messageCount <= 100000 &&
+        data.createdAt is timestamp &&
+        isValidPastOrNowTimestamp(data.updatedAt);
+    }
+
+    function isValidMessage(data, userId) {
+      return data.userId == userId &&
+        data.role in ['user', 'assistant'] &&
+        data.content is string && data.content.size() >= 1 && data.content.size() <= 60000 &&
+        data.modelUsed is string && data.modelUsed.size() <= 80 &&
+        (!('confidence' in data) || (data.confidence is string && data.confidence.size() <= 40)) &&
+        (!('sources' in data) || (data.sources is list && data.sources.size() <= 20 && (data.sources.size() == 0 || data.sources[0] is string))) &&
+        data.hasAttachment is bool &&
+        (!('attachmentLabel' in data) || (data.attachmentLabel is string && data.attachmentLabel.size() <= 160)) &&
+        isValidPastOrNowTimestamp(data.createdAt);
+    }
+
+    function isValidMemoryItem(data, userId) {
+      return data.userId == userId &&
+        data.category in ['preferencia', 'projeto', 'meta', 'decisao', 'aprendizado'] &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.content is string && data.content.size() >= 1 && data.content.size() <= 4000 &&
+        data.source is string && data.source.size() <= 120 &&
+        data.enabled is bool &&
+        data.createdAt is timestamp &&
+        isValidPastOrNowTimestamp(data.updatedAt);
+    }
+
+    function isValidOrchestrationTask(data, userId) {
+      return data.userId == userId &&
+        data.goal is string && data.goal.size() >= 1 && data.goal.size() <= 2000 &&
+        data.status in ['planning', 'running', 'completed', 'error', 'cancelled'] &&
+        data.summary is string && data.summary.size() <= 12000 &&
+        data.qualityScore is int && data.qualityScore >= 0 && data.qualityScore <= 100 &&
+        data.confidence is string && data.confidence.size() <= 40 &&
+        data.verificationNotes is string && data.verificationNotes.size() <= 6000 &&
+        data.improvements is list && data.improvements.size() <= 15 &&
+        (data.improvements.size() == 0 || data.improvements[0] is string) &&
+        data.steps is list && data.steps.size() <= 15 &&
+        (data.steps.size() == 0 || data.steps[0] is map) &&
+        data.modelUsed is string && data.modelUsed.size() <= 80 &&
+        data.createdAt is timestamp &&
+        isValidPastOrNowTimestamp(data.updatedAt);
+    }
+
+    function isValidActivityLog(data, userId) {
+      return data.userId == userId &&
+        data.action is string && data.action.size() >= 1 && data.action.size() <= 120 &&
+        data.module is string && data.module.size() >= 1 && data.module.size() <= 60 &&
+        data.detail is string && data.detail.size() <= 500 &&
+        isValidPastOrNowTimestamp(data.createdAt);
+    }
+
+    // --- Collection Rules (Multi-tenant isolation under /users/{userId}) ---
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        incoming().keys().hasAll(['userId', 'assistantName', 'personality', 'tone', 'detailLevel', 'language', 'modelId', 'memoryEnabled', 'autoSpeak', 'activityLogEnabled', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'assistantName', 'personality', 'tone', 'detailLevel', 'language', 'modelId', 'voiceName', 'memoryEnabled', 'autoSpeak', 'activityLogEnabled', 'createdAt', 'updatedAt']) &&
+        isValidPastOrNowTimestamp(incoming().createdAt) &&
+        isValidUserProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['assistantName', 'personality', 'tone', 'detailLevel', 'language', 'modelId', 'voiceName', 'memoryEnabled', 'autoSpeak', 'activityLogEnabled', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /conversations/{conversationId} {
+        allow get: if isOwner(userId) && isValidId(conversationId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(conversationId) &&
+          incoming().keys().hasAll(['userId', 'title', 'module', 'modelId', 'lastPreview', 'messageCount', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'title', 'module', 'modelId', 'lastPreview', 'messageCount', 'createdAt', 'updatedAt']) &&
+          isValidPastOrNowTimestamp(incoming().createdAt) &&
+          isValidConversation(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(conversationId) &&
+          isValidConversation(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'module', 'modelId', 'lastPreview', 'messageCount', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(conversationId);
+
+        match /messages/{messageId} {
+          allow get: if isOwner(userId) && isValidId(conversationId) && isValidId(messageId);
+          allow list: if isOwner(userId);
+
+          allow create: if isOwner(userId) &&
+            isValidId(conversationId) &&
+            isValidId(messageId) &&
+            incoming().keys().hasAll(['userId', 'role', 'content', 'modelUsed', 'hasAttachment', 'createdAt']) &&
+            incoming().keys().hasOnly(['userId', 'role', 'content', 'modelUsed', 'confidence', 'sources', 'hasAttachment', 'attachmentLabel', 'createdAt']) &&
+            isValidMessage(incoming(), userId);
+
+          allow update: if false; // Messages are immutable audit entries
+          allow delete: if isOwner(userId) && isValidId(conversationId) && isValidId(messageId);
+        }
+      }
+
+      match /memories/{memoryId} {
+        allow get: if isOwner(userId) && isValidId(memoryId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(memoryId) &&
+          incoming().keys().hasAll(['userId', 'category', 'title', 'content', 'source', 'enabled', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'category', 'title', 'content', 'source', 'enabled', 'createdAt', 'updatedAt']) &&
+          isValidPastOrNowTimestamp(incoming().createdAt) &&
+          isValidMemoryItem(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(memoryId) &&
+          isValidMemoryItem(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['category', 'title', 'content', 'source', 'enabled', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(memoryId);
+      }
+
+      match /orchestrations/{taskId} {
+        allow get: if isOwner(userId) && isValidId(taskId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(taskId) &&
+          incoming().keys().hasAll(['userId', 'goal', 'status', 'summary', 'qualityScore', 'confidence', 'verificationNotes', 'improvements', 'steps', 'modelUsed', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'goal', 'status', 'summary', 'qualityScore', 'confidence', 'verificationNotes', 'improvements', 'steps', 'modelUsed', 'createdAt', 'updatedAt']) &&
+          isValidPastOrNowTimestamp(incoming().createdAt) &&
+          isValidOrchestrationTask(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(taskId) &&
+          isValidOrchestrationTask(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().goal == existing().goal &&
+          existing().status in ['planning', 'running'] &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'summary', 'qualityScore', 'confidence', 'verificationNotes', 'improvements', 'steps', 'modelUsed', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(taskId);
+      }
+
+      match /activity/{logId} {
+        allow get: if isOwner(userId) && isValidId(logId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(logId) &&
+          incoming().keys().hasAll(['userId', 'action', 'module', 'detail', 'createdAt']) &&
+          incoming().keys().hasOnly(['userId', 'action', 'module', 'detail', 'createdAt']) &&
+          isValidActivityLog(incoming(), userId);
+
+        allow update: if false; // Audit log is append-only
+        allow delete: if isOwner(userId) && isValidId(logId);
+      }
+    }
+  }
+}

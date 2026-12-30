@@ -1,0 +1,6 @@
+{
+  "name": "GOLA.IA",
+  "description": "Inteligência artificial pessoal avançada com GOLA Orquestradora, memória persistente, pesquisa, visão, voz e módulos especializados.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
